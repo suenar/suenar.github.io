@@ -1,3 +1,5 @@
 scholarly==1.5.1
 # scholarly imports bibtexparser.bibdatabase, which was removed in bibtexparser 2.x.
 bibtexparser==1.4.4
+# Chrome TLS/HTTP2 transport; no external API or proxy account required.
+curl_cffi==0.17.0

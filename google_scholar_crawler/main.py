@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from transport import BLOCKED_EXIT_CODE, ProfileNavigator, ScholarBlockedError
+
 
 def get_scholar_id():
     scholar_id = os.environ.get('GOOGLE_SCHOLAR_ID', '').strip()
@@ -14,12 +16,10 @@ def get_scholar_id():
 
 
 def fetch_author(scholar_id):
-    from scholarly import scholarly
+    from curl_cffi import CurlHttpVersion, requests
+    from scholarly.author_parser import AuthorParser
     from scholarly.data_types import AuthorSource
 
-    scholarly.set_logger(True)
-    scholarly.set_timeout(15)
-    scholarly.set_retries(2)
     # search_author_id() already fetches the profile for 'basics'. Starting
     # with an unfilled Author lets fill() get all required sections in one visit.
     author = {
@@ -28,13 +28,12 @@ def fetch_author(scholar_id):
         'scholar_id': scholar_id,
         'filled': [],
     }
-    try:
-        return scholarly.fill(author, sections=['basics', 'indices', 'counts', 'publications'])
-    except AttributeError as error:
-        raise RuntimeError(
-            'Google Scholar response is missing expected profile elements. '
-            'It may be a blocked/incomplete page or a changed page layout.'
-        ) from error
+    # Use Chrome TLS/HTTP2 and headers, not just a changed User-Agent.
+    # Keep scholarly only for parsing, so it cannot start its own retries/proxies.
+    with requests.Session(impersonate='chrome', http_version=CurlHttpVersion.V2_0,
+                          headers={'Accept-Language': 'en-US,en;q=0.9'}) as session:
+        parser = AuthorParser(ProfileNavigator(session))
+        return parser.fill(author, sections=['basics', 'indices', 'counts', 'publications'])
 
 
 def prepare_results(author):
@@ -76,11 +75,16 @@ def main():
     scholar_id = get_scholar_id()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     logging.info('Fetching Google Scholar profile and citation data')
-    results = prepare_results(fetch_author(scholar_id))
+    try:
+        results = prepare_results(fetch_author(scholar_id))
+    except ScholarBlockedError as error:
+        logging.error('%s No data was written. Try the other runner option in Run workflow.', error)
+        return BLOCKED_EXIT_CODE
     write_results(results)
     author = results['gs_data.json']
     logging.info('Saved %s citations and %s publications', author['citedby'], len(author['publications']))
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

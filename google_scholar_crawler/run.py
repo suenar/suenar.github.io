@@ -9,6 +9,7 @@ import sys
 import time
 
 from main import get_scholar_id
+from transport import BLOCKED_EXIT_CODE
 
 
 def run_attempt(command, timeout):
@@ -33,6 +34,10 @@ def run_with_retries(command, attempts=3, timeout=120, backoff=30):
         status = run_attempt(command, timeout)
         if status == 0:
             return 0
+        if status == BLOCKED_EXIT_CODE:
+            logging.error('Google Scholar blocked this runner. Stopping without further retries; '
+                          'the last published data remains unchanged.')
+            return BLOCKED_EXIT_CODE
         logging.warning('Google Scholar attempt %s failed with exit code %s', attempt, status)
         if attempt < attempts:
             delay = backoff * attempt

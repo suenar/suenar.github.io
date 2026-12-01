@@ -10,6 +10,7 @@ from unittest import mock
 
 import main as crawler
 import run as runner
+from transport import BLOCKED_EXIT_CODE, ProfileNavigator, ScholarBlockedError
 
 
 class CrawlerTests(unittest.TestCase):
@@ -47,12 +48,15 @@ class CrawlerTests(unittest.TestCase):
 
     def test_non_profile_html_can_be_retried_without_extra_profile_requests(self):
         import requests
+        from curl_cffi import requests as browser_requests
 
         blocked = requests.Response()
         blocked.status_code = 200
+        blocked.url = 'https://scholar.google.com/citations?user=test'
         blocked._content = b'<html><body>Temporarily unavailable</body></html>'
         profile = requests.Response()
         profile.status_code = 200
+        profile.url = blocked.url
         profile._content = b'''
             <div id="gsc_prf_in">Test Author</div>
             <div class="gsc_prf_il">Test University</div>
@@ -62,14 +66,53 @@ class CrawlerTests(unittest.TestCase):
             <tr><td class="gsc_rsb_std">0</td><td class="gsc_rsb_std">0</td></tr></table>
             <button id="gsc_bpf_more" disabled>Show more</button>
         '''
-        with mock.patch.object(requests.Session, 'get', side_effect=[blocked, profile]) as get:
-            with self.assertRaisesRegex(RuntimeError, 'missing expected profile elements') as error:
+        with mock.patch.object(browser_requests.Session, 'get', side_effect=[blocked, profile]) as get, \
+             mock.patch.object(requests.Session, 'get', side_effect=AssertionError('Legacy transport used')):
+            with self.assertRaisesRegex(RuntimeError, 'missing expected profile elements'):
                 crawler.fetch_author('test')
-            self.assertIsInstance(error.exception.__cause__, AttributeError)
             results = crawler.prepare_results(crawler.fetch_author('test'))
         self.assertEqual(get.call_count, 2)  # One request for each attempt.
         self.assertEqual(results['gs_data.json']['name'], 'Test Author')
         self.assertEqual(results['gs_data_shieldsio.json']['message'], '0')
+
+    def test_denied_responses_and_challenges_stop_after_one_request(self):
+        from types import SimpleNamespace
+
+        for status, html, url in [
+            (403, '', 'https://scholar.google.com/citations'),
+            (429, '', 'https://scholar.google.com/citations'),
+            (200, '<form id="captcha-form"></form>', 'https://scholar.google.com/citations'),
+            (200, '', 'https://scholar.google.com/sorry/index'),
+            (200, '', 'https://consent.google.com/m'),
+        ]:
+            with self.subTest(status=status, html=html, url=url):
+                session = mock.Mock()
+                session.get.return_value = SimpleNamespace(status_code=status, text=html, url=url)
+                navigator = ProfileNavigator(session)
+                with self.assertRaises(ScholarBlockedError):
+                    navigator._get_soup('/citations?user=test')
+                session.get.assert_called_once()
+
+    def test_blocked_worker_is_not_retried(self):
+        with mock.patch.object(runner, 'run_attempt', return_value=BLOCKED_EXIT_CODE) as attempt, \
+             mock.patch.object(runner.time, 'sleep') as sleep:
+            self.assertEqual(runner.run_with_retries(['unused']), BLOCKED_EXIT_CODE)
+        attempt.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_blocking_preserves_published_data_and_update_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old_cwd = Path.cwd()
+            try:
+                os.chdir(directory)
+                crawler.write_results(crawler.prepare_results(self.author))
+                before = {p.name: p.read_bytes() for p in Path('results').iterdir()}
+                with mock.patch.dict(os.environ, {'GOOGLE_SCHOLAR_ID': 'test'}), \
+                     mock.patch.object(crawler, 'fetch_author', side_effect=ScholarBlockedError('HTTP 403')):
+                    self.assertEqual(crawler.main(), BLOCKED_EXIT_CODE)
+                self.assertEqual(before, {p.name: p.read_bytes() for p in Path('results').iterdir()})
+            finally:
+                os.chdir(old_cwd)
 
     def test_parser_failure_leaves_previous_files_untouched(self):
         with tempfile.TemporaryDirectory() as directory:

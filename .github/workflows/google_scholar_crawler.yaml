@@ -2,6 +2,14 @@ name: Get Citation Data
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner to test Scholar access (no API key required)'
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - ubuntu-24.04
   schedule:
     - cron: '0 8 * * *'
 
@@ -14,7 +22,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    # Use a different hosted runner pool after persistent blocks on Ubuntu.
+    # This changes the network environment but does not guarantee Scholar access.
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@v6
@@ -28,7 +38,7 @@ jobs:
       run: |
         python -m pip install -r google_scholar_crawler/requirements.txt
         python -m pip check
-        python -c "from scholarly import scholarly"
+        python -c "from scholarly.author_parser import AuthorParser; from curl_cffi import requests"
     - name: Test crawler failure handling
       run: python -m unittest discover -s google_scholar_crawler -p 'test_*.py' -v
     - name: Fetch Google Scholar data
