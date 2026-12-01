@@ -36,7 +36,7 @@ Some examples:
 1. Configure the google scholar citation crawler:
     1. Find your google scholar ID in the url of your google scholar page (e.g., https://scholar.google.com/citations?user=SCHOLAR_ID), where `SCHOLAR_ID` is your google scholar ID.
     1. Set GOOGLE_SCHOLAR_ID variable to your google scholar ID in `Settings -> Secrets -> Actions -> New repository secret` of the REPO website with `name=GOOGLE_SCHOLAR_ID` and `value=SCHOLAR_ID`.
-    1. Click the `Action` of the REPO website and enable the workflows by clicking *"I understand my workflows, go ahead and enable them"*. This github action will generate google scholar citation stats data `gs_data.json` in `google-scholar-stats` branch of your REPO. When you update your main branch, this action will be triggered. This action will also be trigger 08:00 UTC everyday.
+    1. Click the `Action` of the REPO website and enable the workflows by clicking *"I understand my workflows, go ahead and enable them"*. This github action will generate google scholar citation stats data `gs_data.json` in `google-scholar-stats` branch of your REPO. Run it manually using **Actions → Get Citation Data → Run workflow**, or wait for the daily 08:00 UTC schedule.
 1. Generate favicon using [favicon-generator](https://redketchup.io/favicon-generator) and download all generated files to `REPO/images`.
 1. Modify the configuration of your homepage `_config.yml`:
     1. `title`: the title of your homepage
@@ -57,6 +57,10 @@ Some examples:
 1. Your page will be published at `https://USERNAME.github.io`.
 
 ## Debug Locally
+
+To check the citation crawler on Linux or macOS, install `google_scholar_crawler/requirements.txt`, set `GOOGLE_SCHOLAR_ID`, then run `python -u run.py` from the `google_scholar_crawler` directory. Each attempt is limited to 120 seconds, with up to three attempts and 30/60-second pauses. This also bounds scholarly's internal waits on blocked requests. Logs show request progress and parser errors. If every attempt fails, the workflow fails and skips publishing; the last successful data and its timestamp remain unchanged. Persistent Google Scholar blocking still requires investigating the runner's access; retries cannot guarantee fresh data.
+
+Run the offline regression checks from the repository root with `python -m unittest discover -s google_scholar_crawler -p 'test_*.py' -v`.
 
 1. Clone your REPO to local using `git clone`.
 1. Install Jekyll building environment, including `Ruby`, `RubyGems`, `GCC` and `Make` following [the installation guide](https://jekyllrb.com/docs/installation/#requirements).

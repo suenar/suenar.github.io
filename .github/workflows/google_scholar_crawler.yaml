@@ -29,9 +29,12 @@ jobs:
         python -m pip install -r google_scholar_crawler/requirements.txt
         python -m pip check
         python -c "from scholarly import scholarly"
+    - name: Test crawler failure handling
+      run: python -m unittest discover -s google_scholar_crawler -p 'test_*.py' -v
     - name: Fetch Google Scholar data
       working-directory: google_scholar_crawler
-      run: python main.py
+      timeout-minutes: 8
+      run: python -u run.py
       env:
         GOOGLE_SCHOLAR_ID: ${{ secrets.GOOGLE_SCHOLAR_ID }}
     - name: Publish citation data
