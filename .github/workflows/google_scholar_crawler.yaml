@@ -1,10 +1,15 @@
 name: Get Citation Data
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/google_scholar_crawler.yaml'
+      - 'google_scholar_crawler/**'
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Runner to test Scholar access (no API key required)'
+        description: 'GitHub runner used to fetch citation data'
         type: choice
         default: macos-15
         options:
@@ -47,6 +52,7 @@ jobs:
       run: python -u run.py
       env:
         GOOGLE_SCHOLAR_ID: ${{ secrets.GOOGLE_SCHOLAR_ID }}
+        SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
     - name: Publish citation data
       working-directory: google_scholar_crawler/results
       run: |

@@ -1,4 +1,4 @@
-"""Bounded browser-style HTTP transport for scholarly's pinned HTML parser."""
+"""Fetch a public Scholar profile for scholarly's pinned HTML parser."""
 
 import logging
 import re
@@ -19,8 +19,9 @@ class ProfileNavigator:
     branches can wait indefinitely, regardless of set_retries().
     """
 
-    def __init__(self, session):
+    def __init__(self, session, serpapi_key=''):
         self.session = session
+        self.serpapi_key = serpapi_key
         self.logger = logging.getLogger(__name__)
 
     def _get_soup(self, path):
@@ -36,6 +37,53 @@ class ProfileNavigator:
             raise ScholarBlockedError(
                 'Google Scholar disallows automated profile pagination. The snapshot would be incomplete.'
             )
+
+        if self.serpapi_key:
+            response = self._fetch_via_serpapi(scholar_id)
+        else:
+            response = self._fetch_direct(scholar_id, params)
+
+        soup = BeautifulSoup(response.text.replace('\xa0', ' '), 'html.parser')
+        if soup.select_one('#gs_captcha_ccl, #recaptcha, #captcha-form, .g-recaptcha, .rc-doscaptcha-body'):
+            raise ScholarBlockedError('Google Scholar returned a CAPTCHA page.')
+        response.raise_for_status()
+        if soup.find(id='gsc_prf_in') is None or soup.find(id='gsc_bpf_more') is None:
+            raise RuntimeError('Google Scholar response is missing expected profile elements.')
+        return soup
+
+    def _fetch_via_serpapi(self, scholar_id):
+        from curl_cffi.requests.exceptions import RequestException
+
+        self.logger.info('Fetching the Google Scholar profile through SerpApi')
+        try:
+            response = self.session.get(
+                'https://serpapi.com/search',
+                params={
+                    'engine': 'google_scholar_author',
+                    'author_id': scholar_id,
+                    'hl': 'en',
+                    'num': 100,
+                    'output': 'html',
+                    'api_key': self.serpapi_key,
+                },
+                timeout=45,
+                allow_redirects=False,
+            )
+        except RequestException:
+            # The URL can contain a credential. Log only a fixed message.
+            raise RuntimeError('Could not connect to the SerpApi author endpoint.') from None
+
+        status = response.status_code
+        self.logger.info('SerpApi returned HTTP %s', status)
+        if status in (401, 402, 403, 429):
+            raise ScholarBlockedError(f'SerpApi refused the request (HTTP {status}). Check the key and quota.')
+        if status >= 500:
+            raise RuntimeError(f'SerpApi author endpoint is unavailable (HTTP {status}).')
+        if status != 200:
+            raise ScholarBlockedError(f'SerpApi author endpoint returned HTTP {status}.')
+        return response
+
+    def _fetch_direct(self, scholar_id, params):
         # Scholar's robots.txt allows the /citations?user= prefix and disallows pagination.
         query = urlencode({'user': scholar_id, **params})
         self.logger.info('Fetching the public Google Scholar profile')
@@ -51,10 +99,4 @@ class ProfileNavigator:
         destination = urlsplit(response.url)
         if destination.path.startswith('/sorry') or destination.hostname == 'consent.google.com':
             raise ScholarBlockedError('Google Scholar redirected to an access/consent challenge.')
-        soup = BeautifulSoup(response.text.replace('\xa0', ' '), 'html.parser')
-        if soup.select_one('#gs_captcha_ccl, #recaptcha, #captcha-form, .g-recaptcha, .rc-doscaptcha-body'):
-            raise ScholarBlockedError('Google Scholar returned a CAPTCHA page.')
-        response.raise_for_status()
-        if soup.find(id='gsc_prf_in') is None or soup.find(id='gsc_bpf_more') is None:
-            raise RuntimeError('Google Scholar response is missing expected profile elements.')
-        return soup
+        return response

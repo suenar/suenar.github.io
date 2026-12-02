@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import traceback
 import unittest
 from unittest import mock
 
@@ -82,6 +83,48 @@ class CrawlerTests(unittest.TestCase):
         with self.assertRaisesRegex(ScholarBlockedError, 'pagination'):
             ProfileNavigator(session)._get_soup('/citations?hl=en&user=test&cstart=100&pagesize=100')
         session.get.assert_not_called()
+
+    def test_serpapi_supplies_scholar_html_with_one_request(self):
+        session = mock.Mock()
+        session.get.return_value.status_code = 200
+        session.get.return_value.text = '<div id="gsc_prf_in">Test Author</div><button id="gsc_bpf_more" disabled></button>'
+        navigator = ProfileNavigator(session, serpapi_key='example-test-key')
+        soup = navigator._get_soup('/citations?hl=en&user=test&pagesize=100')
+
+        self.assertEqual(soup.find(id='gsc_prf_in').text, 'Test Author')
+        session.get.assert_called_once_with(
+            'https://serpapi.com/search',
+            params={
+                'engine': 'google_scholar_author', 'author_id': 'test', 'hl': 'en',
+                'num': 100, 'output': 'html', 'api_key': 'example-test-key',
+            },
+            timeout=45,
+            allow_redirects=False,
+        )
+
+    def test_serpapi_key_and_quota_errors_stop_without_falling_back(self):
+        for status in (401, 429):
+            with self.subTest(status=status):
+                session = mock.Mock()
+                session.get.return_value.status_code = status
+                navigator = ProfileNavigator(session, serpapi_key='example-test-key')
+                with self.assertRaisesRegex(ScholarBlockedError, f'HTTP {status}'):
+                    navigator._get_soup('/citations?user=test')
+                session.get.assert_called_once()
+
+    def test_serpapi_network_error_does_not_expose_key_in_traceback(self):
+        from curl_cffi.requests.exceptions import RequestException
+
+        session = mock.Mock()
+        session.get.side_effect = RequestException('https://serpapi.com/search?api_key=example-test-key')
+        navigator = ProfileNavigator(session, serpapi_key='example-test-key')
+        try:
+            navigator._get_soup('/citations?user=test')
+        except RuntimeError as error:
+            self.assertIn('Could not connect to the SerpApi author endpoint', str(error))
+            self.assertNotIn('example-test-key', traceback.format_exc())
+        else:
+            self.fail('Expected the SerpApi network error to propagate')
 
     def test_denied_responses_and_challenges_stop_after_one_request(self):
         from types import SimpleNamespace

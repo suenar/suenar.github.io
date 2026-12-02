@@ -15,7 +15,7 @@ def get_scholar_id():
     return scholar_id
 
 
-def fetch_author(scholar_id):
+def fetch_author(scholar_id, serpapi_key=''):
     from curl_cffi import CurlHttpVersion, requests
     from scholarly.author_parser import AuthorParser
     from scholarly.data_types import AuthorSource
@@ -28,11 +28,13 @@ def fetch_author(scholar_id):
         'scholar_id': scholar_id,
         'filled': [],
     }
-    # Use Chrome TLS/HTTP2 and headers, not just a changed User-Agent.
-    # Keep scholarly only for parsing, so it cannot start its own retries/proxies.
-    with requests.Session(impersonate='chrome', http_version=CurlHttpVersion.V2_0,
-                          headers={'Accept-Language': 'en-US,en;q=0.9'}) as session:
-        parser = AuthorParser(ProfileNavigator(session))
+    session_options = {} if serpapi_key else {
+        'impersonate': 'chrome',
+        'http_version': CurlHttpVersion.V2_0,
+        'headers': {'Accept-Language': 'en-US,en;q=0.9'},
+    }
+    with requests.Session(**session_options) as session:
+        parser = AuthorParser(ProfileNavigator(session, serpapi_key=serpapi_key))
         return parser.fill(author, sections=['basics', 'indices', 'counts', 'publications'])
 
 
@@ -73,10 +75,11 @@ def write_results(results, output_dir=Path('results')):
 
 def main():
     scholar_id = get_scholar_id()
+    serpapi_key = os.environ.get('SERPAPI_API_KEY', '').strip()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     logging.info('Fetching Google Scholar profile and citation data')
     try:
-        results = prepare_results(fetch_author(scholar_id))
+        results = prepare_results(fetch_author(scholar_id, serpapi_key))
     except ScholarBlockedError as error:
         logging.error('%s No data was written.', error)
         return BLOCKED_EXIT_CODE
