@@ -35,8 +35,8 @@ def run_with_retries(command, attempts=3, timeout=120, backoff=30):
         if status == 0:
             return 0
         if status == BLOCKED_EXIT_CODE:
-            logging.error('Google Scholar blocked this runner. Stopping without further retries; '
-                          'the last published data remains unchanged.')
+            logging.error('Stopping Scholar collection without further retries. '
+                          'The last published data remains available.')
             return BLOCKED_EXIT_CODE
         logging.warning('Google Scholar attempt %s failed with exit code %s', attempt, status)
         if attempt < attempts:

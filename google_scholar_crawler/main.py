@@ -78,7 +78,7 @@ def main():
     try:
         results = prepare_results(fetch_author(scholar_id))
     except ScholarBlockedError as error:
-        logging.error('%s No data was written. Try the other runner option in Run workflow.', error)
+        logging.error('%s No data was written.', error)
         return BLOCKED_EXIT_CODE
     write_results(results)
     author = results['gs_data.json']

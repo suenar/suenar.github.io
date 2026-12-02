@@ -1,15 +1,15 @@
 """Bounded browser-style HTTP transport for scholarly's pinned HTML parser."""
 
 import logging
-import time
-from urllib.parse import urlsplit
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
 BLOCKED_EXIT_CODE = 75
 
 
 class ScholarBlockedError(RuntimeError):
-    """Access was denied; retrying on the same runner is not useful."""
+    """The profile cannot be collected by retrying the current configuration."""
 
 
 class ProfileNavigator:
@@ -22,19 +22,25 @@ class ProfileNavigator:
     def __init__(self, session):
         self.session = session
         self.logger = logging.getLogger(__name__)
-        self.request_count = 0
 
     def _get_soup(self, path):
         from bs4 import BeautifulSoup
 
         if not path.startswith('/citations?'):
             raise ValueError('Only Google Scholar profile pages are supported.')
-        if self.request_count:
-            time.sleep(3)  # Space out pagination requests for profiles with >100 papers.
-        self.request_count += 1
-        self.logger.info('Fetching Scholar profile page %s using Chrome HTTP transport', self.request_count)
+        params = dict(parse_qsl(urlsplit(path).query))
+        scholar_id = params.pop('user', '')
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', scholar_id):
+            raise ScholarBlockedError('GOOGLE_SCHOLAR_ID must be the ID from the public profile URL.')
+        if 'cstart' in params:
+            raise ScholarBlockedError(
+                'Google Scholar disallows automated profile pagination. The snapshot would be incomplete.'
+            )
+        # Scholar's robots.txt allows the /citations?user= prefix and disallows pagination.
+        query = urlencode({'user': scholar_id, **params})
+        self.logger.info('Fetching the public Google Scholar profile')
         response = self.session.get(
-            'https://scholar.google.com' + path,
+            'https://scholar.google.com/citations?' + query,
             timeout=30,
             max_redirects=3,
         )

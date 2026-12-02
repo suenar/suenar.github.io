@@ -58,9 +58,9 @@ Some examples:
 
 ## Debug Locally
 
-To check the citation crawler on Linux or macOS, install `google_scholar_crawler/requirements.txt`, set `GOOGLE_SCHOLAR_ID`, then run `python -u run.py` from the `google_scholar_crawler` directory. Requests use [curl_cffi's Chrome TLS/HTTP2 transport](https://curl-cffi.readthedocs.io/en/latest/quick_start.html); the pinned scholarly package is used only to parse profile HTML. No API key or proxy account is required. The normal request loads up to 100 publications at once, with three-second pauses if more pages are needed.
+To check the citation crawler on Linux or macOS, install `google_scholar_crawler/requirements.txt`, set `GOOGLE_SCHOLAR_ID`, then run `python -u run.py` from the `google_scholar_crawler` directory. Requests use [curl_cffi's Chrome TLS/HTTP2 transport](https://curl-cffi.readthedocs.io/en/latest/quick_start.html) and the pinned scholarly package parses profile HTML. No API key or proxy account is required. The crawler uses the public `/citations?user=` URL permitted by [Google Scholar's robots.txt](https://scholar.google.com/robots.txt) and requests up to 100 publications. If more pages are required, it stops and retains the last complete snapshot.
 
-The workflow defaults to `macos-15` to try a different hosted runner pool after persistent HTTP 403 responses on Ubuntu. **Run workflow → runner** also offers `ubuntu-24.04` for comparison. This changes the execution environment; it is not a guarantee of access from either runner.
+The workflow defaults to `macos-15`. **Run workflow → runner** also offers `ubuntu-24.04`. Both hosted runner pools have returned HTTP 403 in this repository.
 
 HTTP 401/403/429 responses, CAPTCHA pages and access/consent redirects stop immediately with exit code 75, without retrying the same runner. Transient network and parser errors get up to three attempts, each capped at 120 seconds, with 30/60-second pauses. A failed run skips publishing and retains the last successful data and timestamp. Persistent Google Scholar blocking remains an external limitation.
 

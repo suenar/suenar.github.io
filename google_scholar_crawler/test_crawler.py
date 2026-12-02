@@ -72,8 +72,16 @@ class CrawlerTests(unittest.TestCase):
                 crawler.fetch_author('test')
             results = crawler.prepare_results(crawler.fetch_author('test'))
         self.assertEqual(get.call_count, 2)  # One request for each attempt.
+        for call in get.call_args_list:
+            self.assertEqual(call.args[0], 'https://scholar.google.com/citations?user=test&hl=en&pagesize=100')
         self.assertEqual(results['gs_data.json']['name'], 'Test Author')
         self.assertEqual(results['gs_data_shieldsio.json']['message'], '0')
+
+    def test_profile_pagination_is_never_requested(self):
+        session = mock.Mock()
+        with self.assertRaisesRegex(ScholarBlockedError, 'pagination'):
+            ProfileNavigator(session)._get_soup('/citations?hl=en&user=test&cstart=100&pagesize=100')
+        session.get.assert_not_called()
 
     def test_denied_responses_and_challenges_stop_after_one_request(self):
         from types import SimpleNamespace
